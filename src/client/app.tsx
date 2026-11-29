@@ -30,10 +30,6 @@ function describe(a: Announcement): Omit<Toast, 'id'> {
       return { stamp: { text: `×${a.count}`, green: true }, body: <>{a.name} got their catchphrase through again: <em>“{a.text}”</em></> };
     case 'catchphraseCaught':
       return { stamp: { text: 'Caught' }, body: <>{a.by ?? 'Someone'} caught {a.name}’s catchphrase: <em>“{a.text}”</em></> };
-    case 'wrongCall':
-      return { body: <>Wrong call! {a.name} loses a badge ({a.badgesLeft} left) and draws a phrase.</> };
-    case 'cancelled':
-      return { body: <>The host voided that call.</> };
     case 'joined':
       return { body: <>{a.name} joined the room.</> };
     case 'renamed':
@@ -57,11 +53,6 @@ function alertFor(session: Session, lastSeenPhase: RoomPhase | undefined): GameA
   const st: SessionState = session.state;
   const base = { id: session.id, code: st.code };
   if (st.fatal) return { ...base, text: st.fatal, urgent: false, key: 'fatal' };
-  const call = st.accusation;
-  if (call && call.accusedId === st.you.id) {
-    const caller = st.players.find((p) => p.id === call.callerId)?.name ?? 'Someone';
-    return { ...base, text: `${caller} is searching you!`, urgent: true, key: `call@${call.at}` };
-  }
   if (lastSeenPhase && lastSeenPhase !== st.phase) {
     const text = st.phase === 'playing' ? 'The game has started.' : st.phase === 'over' ? `${st.winner?.name ?? 'Someone'} got away clean. Game over.` : 'Back in the hideout.';
     return { ...base, text, urgent: false, key: st.phase };
@@ -166,7 +157,6 @@ export function App() {
             return;
           }
           toast(t);
-          if (a.kind === 'wrongCall') sfx.buzzer();
           if (a.kind === 'seized' || a.kind === 'smuggled' || a.kind === 'catchphrase' || a.kind === 'catchphraseCaught') sfx.thud();
           if (a.kind === 'joined') sfx.flick();
         }),
@@ -178,7 +168,7 @@ export function App() {
     return () => offs.forEach((off) => off());
   }, [sessions, visibleId]);
 
-  // Being searched in a game you are not looking at gets the siren.
+  // Anything urgent in a game you are not looking at gets the siren.
   const urgentKey = alerts.filter((a) => a.urgent).map((a) => `${a.id}:${a.key}`).join(',');
   useEffect(() => {
     if (!urgentKey) return;

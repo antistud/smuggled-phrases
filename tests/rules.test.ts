@@ -3,14 +3,12 @@ import type { Phrase } from '../src/shared/packs';
 import {
   addPlayer,
   applyAction,
-  clockFor,
   createGame,
   HAND_SIZE,
   isCleared,
   isLive,
   remainingMs,
   removePlayer,
-  STARTING_BADGES,
   TIMER_MS,
   type Action,
   type Game,
@@ -32,11 +30,12 @@ function err(game: Game, action: Action) {
 const allCardIds = (g: Game) => Object.values(g.players).flatMap((p) => p.hand.map((c) => c.id));
 
 describe('setup', () => {
-  it('deals 5 unique cards and 3 badges to each player', () => {
+  it('deals 5 unique cards to each player, and nothing else to keep track of', () => {
     const g = createGame(['a', 'b', 'c'], pile(40));
     for (const p of Object.values(g.players)) {
       expect(p.hand).toHaveLength(HAND_SIZE);
-      expect(p.badges).toBe(STARTING_BADGES);
+      expect(p.swapCredits).toBe(0);
+      expect(p).not.toHaveProperty('badges');
       expect(p.hand.every((c) => c.saidAt === null)).toBe(true);
     }
     expect(new Set(allCardIds(g)).size).toBe(15);
@@ -74,10 +73,9 @@ describe('setup', () => {
     expect(g.players.c.hand).toHaveLength(HAND_SIZE);
     expect(new Set(allCardIds(g)).size).toBe(15);
     expect(addPlayer(g, 'c')).toBe(g);
-    g = ok(g, { type: 'accuse', playerId: 'a', accusedId: 'c', now: T0 }).game;
     g = removePlayer(g, 'c');
     expect(g.players.c).toBeUndefined();
-    expect(g.accusation).toBeNull();
+    expect(removePlayer(g, 'c')).toBe(g);
   });
 
   it('never mutates the game it is given', () => {
@@ -138,7 +136,7 @@ describe('saying a phrase (rules 2 and 3)', () => {
   });
 });
 
-describe('honor-system outcomes (offline mode)', () => {
+describe('getting caught: the one interaction', () => {
   it('caught: the phrase is seized and replaced in the same slot (rule 5)', () => {
     let g = createGame(['me'], pile(20));
     const card = g.players.me.hand[1];
@@ -162,7 +160,7 @@ describe('honor-system outcomes (offline mode)', () => {
     expect(g.players.a.seized.map((p) => p.id)).toEqual([card.id]);
     expect(g.players.b.swapCredits).toBe(1);
     expect(r.events[0]).toMatchObject({ type: 'seized', playerId: 'a', catcherId: 'b' });
-    expect(err(g, { type: 'caught', playerId: 'a', cardId: g.players.a.hand[0].id, catcherId: 'a' })).toBe('self-accuse');
+    expect(err(g, { type: 'caught', playerId: 'a', cardId: g.players.a.hand[0].id, catcherId: 'a' })).toBe('self-catch');
     expect(err(g, { type: 'caught', playerId: 'a', cardId: g.players.a.hand[0].id, catcherId: 'zz' })).toBe('no-such-player');
   });
 
@@ -207,79 +205,36 @@ describe('honor-system outcomes (offline mode)', () => {
     expect(err(g, { type: 'swap', playerId: 'me', cardId: id })).toBe('card-in-play');
   });
 
-  it('wrong call: draw an extra phrase and lose a badge; no badges, no calls (rule 6)', () => {
-    let g = createGame(['me'], pile(20));
-    for (let i = 1; i <= STARTING_BADGES; i++) {
-      g = ok(g, { type: 'wrongCall', playerId: 'me' }).game;
-      expect(g.players.me.badges).toBe(STARTING_BADGES - i);
-      expect(g.players.me.hand).toHaveLength(HAND_SIZE + i);
+  it('there is no way to call, accuse or be penalised any more', () => {
+    const g = createGame(['a', 'b'], pile(40));
+    for (const type of ['accuse', 'resolve', 'wrongCall', 'cancelAccusation']) {
+      // Whatever an out-of-date client sends is refused and the game is untouched.
+      const r = applyAction(g, { type, playerId: 'a', accusedId: 'b', cardId: null, now: T0 } as unknown as Action);
+      expect(r).toEqual({ ok: false, error: 'unknown-action' });
     }
-    expect(err(g, { type: 'wrongCall', playerId: 'me' })).toBe('no-badges');
-    expect(err(g, { type: 'grantSwap', playerId: 'me' })).toBe('no-badges');
-    expect(new Set(g.players.me.hand.map((c) => c.id)).size).toBe(HAND_SIZE + STARTING_BADGES);
+    expect(g).not.toHaveProperty('accusation');
+  });
+
+  it('a caught player may name only someone else at the table', () => {
+    const g = createGame(['a', 'b'], pile(40));
+    const cardId = g.players.a.hand[0].id;
+    expect(err(g, { type: 'caught', playerId: 'a', cardId, catcherId: 'a' })).toBe('self-catch');
+    expect(err(g, { type: 'caught', playerId: 'a', cardId, catcherId: 'nobody' })).toBe('no-such-player');
+    expect(err(g, { type: 'caught', playerId: 'a', cardId: g.players.b.hand[0].id, catcherId: 'b' })).toBe('no-such-card');
+  });
+
+  it('a catch after the 30 seconds can still be owned up to until the card is stamped', () => {
+    let g = createGame(['a', 'b'], pile(40));
+    const card = g.players.a.hand[0];
+    g = ok(g, { type: 'declare', playerId: 'a', cardId: card.id, now: T0 }).game;
+    g = ok(g, { type: 'caught', playerId: 'a', cardId: card.id, catcherId: 'b' }).game;
+    expect(g.players.a.seized.map((p) => p.id)).toEqual([card.id]);
+    expect(g.players.a.smuggled).toEqual([]);
+    expect(g.players.b.swapCredits).toBe(1);
   });
 });
 
-describe('Contraband! calls (synced rooms)', () => {
-  function live() {
-    let g = createGame(['a', 'b', 'c'], pile(60));
-    const card = g.players.a.hand[0];
-    g = ok(g, { type: 'declare', playerId: 'a', cardId: card.id, now: T0 }).game;
-    return { g, card };
-  }
-
-  it('a correct call seizes and replaces the phrase and earns the caller a swap', () => {
-    const { g: g0, card } = live();
-    let g = ok(g0, { type: 'accuse', playerId: 'b', accusedId: 'a', now: T0 + 10_000 }).game;
-    expect(g.accusation).toEqual({ callerId: 'b', accusedId: 'a', at: T0 + 10_000 });
-    const r = ok(g, { type: 'resolve', playerId: 'a', cardId: card.id, now: T0 + 15_000 });
-    g = r.game;
-    expect(g.accusation).toBeNull();
-    expect(g.players.a.hand).toHaveLength(HAND_SIZE);
-    expect(g.players.a.hand.some((c) => c.id === card.id)).toBe(false);
-    expect(g.players.a.seized.map((p) => p.id)).toEqual([card.id]);
-    expect(g.players.b.swapCredits).toBe(1);
-    expect(g.players.b.badges).toBe(STARTING_BADGES);
-    expect(r.events[0]).toMatchObject({ type: 'seized', playerId: 'a', catcherId: 'b' });
-
-    const swapOut = g.players.b.hand[3].id;
-    g = ok(g, { type: 'swap', playerId: 'b', cardId: swapOut }).game;
-    expect(g.players.b.hand).toHaveLength(HAND_SIZE);
-    expect(g.players.b.hand.some((c) => c.id === swapOut)).toBe(false);
-    expect(new Set(allCardIds(g)).size).toBe(15);
-  });
-
-  it('a wrong call costs the caller a badge and an extra phrase', () => {
-    const { g: g0 } = live();
-    let g = ok(g0, { type: 'accuse', playerId: 'b', accusedId: 'c', now: T0 + 1000 }).game;
-    const r = ok(g, { type: 'resolve', playerId: 'c', cardId: null, now: T0 + 2000 });
-    g = r.game;
-    expect(g.players.b.badges).toBe(STARTING_BADGES - 1);
-    expect(g.players.b.hand).toHaveLength(HAND_SIZE + 1);
-    expect(g.players.b.swapCredits).toBe(0);
-    expect(g.players.c.hand).toHaveLength(HAND_SIZE);
-    expect(r.events).toContainEqual({ type: 'wrongCall', playerId: 'b', accusedId: 'c', badgesLeft: 2 });
-  });
-
-  it('a player with no badges cannot call anyone', () => {
-    let { g } = live();
-    for (let i = 0; i < STARTING_BADGES; i++) {
-      g = ok(g, { type: 'accuse', playerId: 'b', accusedId: 'c', now: T0 + i }).game;
-      g = ok(g, { type: 'resolve', playerId: 'c', cardId: null, now: T0 + i }).game;
-    }
-    expect(g.players.b.badges).toBe(0);
-    expect(err(g, { type: 'accuse', playerId: 'b', accusedId: 'a', now: T0 + 50 })).toBe('no-badges');
-  });
-
-  it('only the accused can answer, one call at a time, never yourself', () => {
-    const { g: g0, card } = live();
-    expect(err(g0, { type: 'accuse', playerId: 'b', accusedId: 'b', now: T0 })).toBe('self-accuse');
-    expect(err(g0, { type: 'resolve', playerId: 'a', cardId: null, now: T0 })).toBe('no-accusation');
-    const g = ok(g0, { type: 'accuse', playerId: 'b', accusedId: 'a', now: T0 + 1 }).game;
-    expect(err(g, { type: 'accuse', playerId: 'c', accusedId: 'a', now: T0 + 2 })).toBe('accusation-pending');
-    expect(err(g, { type: 'resolve', playerId: 'c', cardId: card.id, now: T0 + 2 })).toBe('not-accused');
-  });
-
+describe('catchphrases (optional add-on)', () => {
   it('a catchphrase can be said again and again, and counts each clean run', () => {
     let g = createGame(['a', 'b'], pile(40));
     const id = g.players.a.catchphrase!.id;
@@ -309,71 +264,14 @@ describe('Contraband! calls (synced rooms)', () => {
     let r = ok(g, { type: 'caught', playerId: 'a', cardId: id, catcherId: 'b' });
     expect(r.events).toEqual([{ type: 'catchphraseCaught', playerId: 'a', catcherId: 'b', phrase: expect.objectContaining({ id }) }]);
     g = r.game;
-    // A formal call, with the clock stopped while it is argued.
-    g = ok(g, { type: 'declare', playerId: 'a', cardId: id, now: T0 + 1000 }).game;
-    g = ok(g, { type: 'accuse', playerId: 'b', accusedId: 'a', now: T0 + 2000 }).game;
-    expect(err(g, { type: 'smuggle', playerId: 'a', cardId: id, now: T0 + 90_000 })).toBe('accusation-pending');
-    r = ok(g, { type: 'resolve', playerId: 'a', cardId: id, now: T0 + 3000 });
+    // Caught again, this time before it was even started.
+    r = ok(g, { type: 'caught', playerId: 'a', cardId: id, catcherId: 'b' });
     g = r.game;
     expect(g.players.a.catchphrase).toMatchObject({ id, saidAt: null });
     expect(g.players.a.catchCount).toBe(0);
     expect(g.players.a.seized).toEqual([]);
     expect(g.players.a.hand).toHaveLength(HAND_SIZE);
     expect(g.players.b.swapCredits).toBe(2);
-    expect(g.players.b.badges).toBe(STARTING_BADGES);
-    // A wrong call gives the paused seconds back to a counting catchphrase.
-    g = ok(g, { type: 'declare', playerId: 'a', cardId: id, now: T0 + 10_000 }).game;
-    g = ok(g, { type: 'accuse', playerId: 'b', accusedId: 'a', now: T0 + 12_000 }).game;
-    g = ok(g, { type: 'resolve', playerId: 'a', cardId: null, now: T0 + 20_000 }).game;
-    expect(g.players.a.catchphrase!.saidAt).toBe(T0 + 18_000);
-  });
-
-  it('a phrase can be caught before its owner tapped "I said it"', () => {
-    const { g: g0 } = live();
-    const g = ok(g0, { type: 'accuse', playerId: 'b', accusedId: 'a', now: T0 + 1 }).game;
-    const untapped = g.players.a.hand[1];
-    expect(untapped.saidAt).toBeNull();
-    const r = ok(g, { type: 'resolve', playerId: 'a', cardId: untapped.id, now: T0 + 2 });
-    expect(r.game.accusation).toBeNull();
-    expect(r.game.players.a.seized.map((p) => p.id)).toContain(untapped.id);
-    expect(r.game.players.a.hand.some((c) => c.id === untapped.id)).toBe(false);
-    expect(r.game.players.b.swapCredits).toBe(1);
-    expect(r.game.players.b.badges).toBe(g.players.b.badges);
-  });
-
-  it('a call that lands after the 30 seconds cannot seize the card', () => {
-    const { g: g0, card } = live();
-    const g = ok(g0, { type: 'accuse', playerId: 'b', accusedId: 'a', now: T0 + TIMER_MS + 1 }).game;
-    expect(err(g, { type: 'resolve', playerId: 'a', cardId: card.id, now: T0 + TIMER_MS + 500 })).toBe('timer-expired');
-    // ...and the accused may still clear it while the call is pending.
-    const r = ok(g, { type: 'smuggle', playerId: 'a', cardId: card.id, now: T0 + TIMER_MS + 600 });
-    expect(r.game.players.a.smuggled).toHaveLength(1);
-  });
-
-  it('stops the accused clock during a call and gives the time back after a denial', () => {
-    const { g: g0, card } = live();
-    let g = ok(g0, { type: 'accuse', playerId: 'b', accusedId: 'a', now: T0 + 10_000 }).game;
-    // 40s later the argument is still going: the card must not be clearable.
-    expect(clockFor(g, 'a', T0 + 50_000)).toBe(T0 + 10_000);
-    expect(clockFor(g, 'c', T0 + 50_000)).toBe(T0 + 50_000);
-    expect(err(g, { type: 'smuggle', playerId: 'a', cardId: card.id, now: T0 + 50_000 })).toBe('accusation-pending');
-    expect(err(g, { type: 'declare', playerId: 'a', cardId: g.players.a.hand[1].id, now: T0 + 50_000 })).toBe('accusation-pending');
-
-    g = ok(g, { type: 'resolve', playerId: 'a', cardId: null, now: T0 + 50_000 }).game;
-    const after = g.players.a.hand.find((c) => c.id === card.id)!;
-    expect(remainingMs(after, T0 + 50_000)).toBe(20_000);
-    expect(err(g, { type: 'smuggle', playerId: 'a', cardId: card.id, now: T0 + 69_999 })).toBe('timer-running');
-    ok(g, { type: 'smuggle', playerId: 'a', cardId: card.id, now: T0 + 70_000 });
-  });
-
-  it('a voided call has no penalty and also restores the clock', () => {
-    const { g: g0, card } = live();
-    let g = ok(g0, { type: 'accuse', playerId: 'b', accusedId: 'a', now: T0 + 5000 }).game;
-    g = ok(g, { type: 'cancelAccusation', now: T0 + 9000 }).game;
-    expect(g.accusation).toBeNull();
-    expect(g.players.b.badges).toBe(STARTING_BADGES);
-    expect(g.players.b.hand).toHaveLength(HAND_SIZE);
-    expect(g.players.a.hand.find((c) => c.id === card.id)!.saidAt).toBe(T0 + 4000);
   });
 });
 
@@ -408,10 +306,11 @@ describe('winning (rule 7)', () => {
   });
 
   it('an empty pile is handled: no replacement, no crash', () => {
-    let g = createGame(['a'], pile(HAND_SIZE));
+    let g = createGame(['a'], pile(HAND_SIZE), HAND_SIZE, false);
     expect(g.pile).toHaveLength(0);
-    g = ok(g, { type: 'wrongCall', playerId: 'a' }).game;
-    expect(g.players.a.hand).toHaveLength(HAND_SIZE);
+    // Caught with nothing left to draw: the phrase goes and the hand shrinks.
+    g = ok(g, { type: 'caught', playerId: 'a', cardId: g.players.a.hand[0].id }).game;
+    expect(g.players.a.hand).toHaveLength(HAND_SIZE - 1);
     g = ok(g, { type: 'grantSwap', playerId: 'a' }).game;
     expect(err(g, { type: 'swap', playerId: 'a', cardId: g.players.a.hand[0].id })).toBe('pile-empty');
   });

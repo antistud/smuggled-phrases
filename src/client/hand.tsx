@@ -1,17 +1,17 @@
 /** The main play screen: your stash of declaration forms, the dock, and every call flow. */
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { clockFor, isCleared, isLive, remainingMs, TIMER_MS, type Card } from '../shared/rules';
+import { isCleared, isLive, remainingMs, TIMER_MS, type Card } from '../shared/rules';
 import { gloatFor, grimeFor, nervesFor, recordProgress } from './flavor';
 import { fx } from './fx';
 import type { Session, SessionState } from './session';
 import { sfx } from './sfx';
 import { load, save } from './storage';
-import { Badges, buzz, Icon, Sheet, useClock } from './ui';
+import { buzz, Icon, Sheet, useClock } from './ui';
 
 /** How long the rubber stamp sits on a card before the card leaves. */
 const STAMP_MS = 780;
 
-function CardView(props: { card: Card; index: number; clock: number; paused: boolean; offline: boolean; session: Session; onCaught: (card: Card) => void; catchCount?: number }) {
+function CardView(props: { card: Card; index: number; clock: number; offline: boolean; session: Session; onCaught: (card: Card) => void; catchCount?: number }) {
   const { card, clock, session } = props;
   /** The catchphrase card: it never leaves, it just counts. */
   const isCatchphrase = props.catchCount !== undefined;
@@ -51,7 +51,7 @@ function CardView(props: { card: Card; index: number; clock: number; paused: boo
   const done = isCleared(card, clock);
   const left = remainingMs(card, clock);
   const secs = Math.ceil(left / 1000);
-  const burning = live && !props.paused;
+  const burning = live;
 
   // The fuse spits sparks as it burns down.
   useEffect(() => {
@@ -74,11 +74,11 @@ function CardView(props: { card: Card; index: number; clock: number; paused: boo
             </>
           )}
         </span>
-        <span>{done ? (isCatchphrase ? 'Got away with it' : 'Cleared: shout “Smuggled!”') : live ? (props.paused ? 'Clock stopped' : 'Under inspection') : isCatchphrase ? 'Say it as often as you dare' : 'Goods to declare'}</span>
+        <span>{done ? (isCatchphrase ? 'Got away with it' : 'Cleared: shout “Smuggled!”') : live ? 'Under inspection' : isCatchphrase ? 'Say it as often as you dare' : 'Goods to declare'}</span>
       </div>
       <div class="body">
         <div class={`phrase ${card.text.length > 34 ? 'long' : ''}`}>{card.text}</div>
-        {live && <div class="hint">{props.paused ? 'Hold very still.' : nervesFor(card.id)}</div>}
+        {live && <div class="hint">{nervesFor(card.id)}</div>}
         {done && <div class="hint">{isCatchphrase ? 'Nobody noticed. Count it and go again.' : `${gloatFor(card.id)} Show it, then stamp it.`}</div>}
       </div>
       {!live && !done && (
@@ -95,7 +95,7 @@ function CardView(props: { card: Card; index: number; clock: number; paused: boo
             Said it
             <small>start 30s</small>
           </button>
-          <button class="fail" onClick={failed} disabled={props.paused} aria-label={`Failed: I got caught saying ${card.text}`}>
+          <button class="fail" onClick={failed} aria-label={`Failed: I got caught saying ${card.text}`}>
             Failed
           </button>
         </div>
@@ -119,7 +119,7 @@ function CardView(props: { card: Card; index: number; clock: number; paused: boo
           {burning && <b style={{ left: `${(left / TIMER_MS) * 100}%` }} />}
         </div>
       )}
-      {(live || done) && !props.paused && !stamp && (
+      {(live || done) && !stamp && (
         <div class="extras">
           {live && <button onClick={() => session.undeclare(card.id)}>Undo: I didn’t say it</button>}
           <button class="danger" onClick={failed}>
@@ -145,10 +145,8 @@ export function Hand(props: { session: Session; state: SessionState; onScores: (
   const you = state.you;
   const offline = state.mode === 'offline';
   const [covered, setCovered] = useState(() => load<boolean>('cover') ?? false);
-  const [calling, setCalling] = useState(false);
   /** Synced: the phrase you are admitting was caught, while you pick who caught it. */
   const [owningUp, setOwningUp] = useState<Card | null>(null);
-  const [splash, setSplash] = useState<string | null>(null);
   const [spending, setSpending] = useState(false);
   const [coinFlip, setCoinFlip] = useState(0);
   const coinChip = useRef<HTMLButtonElement>(null);
@@ -157,11 +155,7 @@ export function Hand(props: { session: Session; state: SessionState; onScores: (
   const inPlay = you.catchphrase ? [you.catchphrase, ...you.hand] : you.hand;
   const anyDeclared = inPlay.some((c) => c.saidAt !== null);
   const now = useClock(session, anyDeclared);
-  const clock = clockFor(state, you.id, now);
-  const accusation = state.accusation;
-  const accused = accusation?.accusedId === you.id;
-  const nameOf = (id: string) => state.players.find((p) => p.id === id)?.name ?? 'Someone';
-  const isHost = state.hostId === you.id;
+  const clock = now;
 
   useEffect(() => {
     fx.mood('job');
@@ -179,26 +173,6 @@ export function Hand(props: { session: Session; state: SessionState; onScores: (
       }, 240);
     }
   };
-
-  /** Sirens, lights, the lot. */
-  const raid = (subtitle: string) => {
-    setSplash(subtitle);
-    fx.alarm();
-    fx.shake(true);
-    sfx.siren();
-    setTimeout(() => setSplash(null), 1500);
-  };
-
-  // Every phone in the room gets the raid when a call goes up.
-  const callKey = accusation ? `${accusation.callerId}>${accusation.accusedId}@${accusation.at}` : '';
-  const seenCall = useRef(callKey);
-  useEffect(() => {
-    if (callKey && callKey !== seenCall.current && accusation) {
-      raid(accused ? `${nameOf(accusation.callerId)} is onto you!` : `${nameOf(accusation.callerId)} is searching ${nameOf(accusation.accusedId)}`);
-      if (accused) buzz([120, 60, 120, 60, 240]);
-    }
-    seenCall.current = callKey;
-  }, [callKey]);
 
   // Buzz once when each countdown completes (including ones that finished while locked).
   const notified = useRef(new Set<string>());
@@ -260,7 +234,6 @@ export function Hand(props: { session: Session; state: SessionState; onScores: (
   const liveCards = inPlay.filter((c) => isLive(c, clock));
   const doneCount = inPlay.filter((c) => isCleared(c, clock)).length;
   const soonest = liveCards.length ? Math.min(...liveCards.map((c) => remainingMs(c, clock))) : 0;
-  const canCall = you.badges > 0 && !accusation;
 
   return (
     <div class="game">
@@ -282,31 +255,15 @@ export function Hand(props: { session: Session; state: SessionState; onScores: (
             <span class="label" style="display:block">bounty</span>
           </span>
         </button>
-        <div style="text-align:right">
-          <Badges left={you.badges} />
-          <span class="label" style="display:block">{you.badges > 0 ? 'badges' : 'no calls left'}</span>
-        </div>
       </div>
-
-      {accusation && !accused && (
-        <div class="banner" role="status">
-          <span class="stencil">Contraband!</span>
-          <span style="flex:1">
-            {accusation.callerId === you.id ? `Waiting for ${nameOf(accusation.accusedId)} to answer…` : `${nameOf(accusation.callerId)} is searching ${nameOf(accusation.accusedId)}.`}
-          </span>
-          {isHost && (
-            <button class="btn small dark" onClick={() => session.cancelAccusation()}>Void</button>
-          )}
-        </div>
-      )}
 
       <div class="handwrap">
         <div class="hand" aria-hidden={covered}>
           {!covered && you.catchphrase && (
-            <CardView key={you.catchphrase.id} card={you.catchphrase} index={0} clock={clock} paused={accused} offline={offline} session={session} onCaught={setOwningUp} catchCount={you.catchCount} />
+            <CardView key={you.catchphrase.id} card={you.catchphrase} index={0} clock={clock} offline={offline} session={session} onCaught={setOwningUp} catchCount={you.catchCount} />
           )}
           {!covered && you.hand.map((card, i) => (
-            <CardView key={card.id} card={card} index={i} clock={clock} paused={accused} offline={offline} session={session} onCaught={setOwningUp} />
+            <CardView key={card.id} card={card} index={i} clock={clock} offline={offline} session={session} onCaught={setOwningUp} />
           ))}
         </div>
         {covered && (
@@ -326,14 +283,17 @@ export function Hand(props: { session: Session; state: SessionState; onScores: (
         )}
       </div>
 
-      <div class="dock">
+      <div class={`dock ${offline ? '' : 'two'}`}>
         <button class="side" aria-pressed={covered} onClick={() => toggleCover(!covered)}>
           <Icon name={covered ? 'eye' : 'eyeOff'} />
           {covered ? 'Reveal' : 'Cover'}
         </button>
-        <button class="btn red" disabled={!canCall} onClick={() => { sfx.flick(); setCalling(true); }}>
-          {you.badges > 0 ? 'Contraband!' : 'No badges'}
-        </button>
+        {offline && (
+          // No server to see the catch: claim the bounty yourself, on your honor.
+          <button class="btn" onClick={() => { session.caughtSomeone(); recordProgress('offline', { busts: 1 }); }}>
+            I caught one
+          </button>
+        )}
         <button class="side" onClick={props.onScores}>
           <Icon name="list" />
           Scores
@@ -349,91 +309,23 @@ export function Hand(props: { session: Session; state: SessionState; onScores: (
         </div>
       )}
 
-      {splash !== null && (
-        <div class="splash" aria-hidden="true">
-          <span>
-            Contraband!
-            <small>{splash}</small>
-          </span>
-        </div>
-      )}
-
-      {calling && offline && (
-        <Sheet title="You called Contraband!" onClose={() => setCalling(false)}>
-          <p class="muted">You must have said the phrase you suspected, out loud, inside their 30 seconds. Did they admit it?</p>
-          <button class="btn green" onClick={() => { session.caughtSomeone(); recordProgress('offline', { busts: 1 }); setCalling(false); }}>Yes, I caught them</button>
-          <button class="btn red" onClick={() => { session.wrongCall(); recordProgress('offline', { wrongCalls: 1 }); setCalling(false); sfx.buzzer(); fx.shake(true); buzz(120); }}>
-            No, wrong call
-          </button>
-          <p class="muted" style="font-size:.88rem">A wrong call costs a badge and adds a phrase to your stash.</p>
-          <button class="btn ghost" onClick={() => setCalling(false)}>Never mind</button>
-        </Sheet>
-      )}
-
-      {owningUp && !offline && !accusation && inPlay.some((c) => c.id === owningUp.id) && (
+      {owningUp && !offline && inPlay.some((c) => c.id === owningUp.id) && (
         <Sheet title="Who caught you?" onClose={() => setOwningUp(null)}>
           <p>
             <em style="font-family:var(--typed);font-style:normal">“{owningUp.text}”</em>{' '}
             {owningUp.id === you.catchphrase?.id ? 'is your catchphrase, so you keep it, but this one does not count.' : 'will be seized and replaced with a new phrase.'} Whoever caught you earns a bounty coin.
           </p>
           {state.players.filter((p) => p.id !== you.id).map((p) => (
-            <button key={p.id} class="pick" onClick={() => { sfx.thud(); session.caught(owningUp.id, p.id); setOwningUp(null); }}>
+            <button key={p.id} class="pick" onClick={() => { sfx.thud(); fx.alarm(); fx.shake(true); buzz(60); session.caught(owningUp.id, p.id); setOwningUp(null); }}>
               <span class="who">{p.name}</span>
               <span class="stamp" style="font-size:.7rem;border-width:3px;padding:2px 6px">Caught me</span>
             </button>
           ))}
-          <button class="btn ghost" onClick={() => { sfx.thud(); session.caught(owningUp.id); setOwningUp(null); }}>Nobody in particular</button>
           <button class="btn ghost" onClick={() => setOwningUp(null)}>Never mind, I wasn’t caught</button>
         </Sheet>
       )}
 
-      {calling && !offline && (
-        <Sheet title="Who are you searching?" onClose={() => setCalling(false)}>
-          <p class="muted">Say “Contraband!” and repeat the phrase out loud first. If you are wrong it costs a badge and an extra phrase.</p>
-          {state.players.filter((p) => p.id !== you.id).map((p) => (
-            <button key={p.id} class="pick" onClick={() => { session.accuse(p.id); setCalling(false); }}>
-              <span class="who">{p.name}</span>
-              <small>{p.cards} left{p.connected ? '' : ' · away'}</small>
-            </button>
-          ))}
-          <button class="btn ghost" onClick={() => setCalling(false)}>Never mind</button>
-        </Sheet>
-      )}
-
-      {accused && accusation && (
-        <Sheet title="You are being searched!">
-          <p>
-            <strong>{nameOf(accusation.callerId)}</strong> called “Contraband!”. Did they repeat a phrase you smuggled in the last 30 seconds?
-          </p>
-          {(() => {
-            // Phrases on the clock come first; ones not yet tapped can be caught too.
-            // Only a phrase whose 30 seconds had already run out is safe.
-            const counting = inPlay.filter((c) => isLive(c, accusation.at));
-            const untapped = inPlay.filter((c) => c.saidAt === null);
-            const pick = (c: Card) => (
-              <button key={c.id} class="pick" onClick={() => { sfx.thud(); session.resolve(c.id); }}>
-                <span style="flex:1">
-                  {c.text}
-                  {c.id === you.catchphrase?.id && <small style="display:block">your catchphrase: you keep it</small>}
-                </span>
-                <span class="stamp" style="font-size:.7rem;border-width:3px;padding:2px 6px">{c.id === you.catchphrase?.id ? 'Caught' : 'Seized'}</span>
-              </button>
-            );
-            return (
-              <>
-                {(counting.length > 0 || untapped.length > 0) && <p class="label">Yes, I was caught. Tap the phrase:</p>}
-                {counting.map(pick)}
-                {counting.length > 0 && untapped.length > 0 && <p class="label">Said it but had not tapped it yet?</p>}
-                {untapped.map(pick)}
-              </>
-            );
-          })()}
-          <button class="btn green" onClick={() => session.resolve(null)}>No: wrong call</button>
-          <p class="muted" style="font-size:.88rem">Your countdown is paused while you answer. Be honest: a caught phrase is replaced with a new one (your catchphrase stays).</p>
-        </Sheet>
-      )}
-
-      {spending && coins > 0 && !accused && (
+      {spending && coins > 0 && (
         <Sheet title="Spend a bounty coin" onClose={() => setSpending(false)}>
           <p class="muted">
             You have {coins} {coins === 1 ? 'coin' : 'coins'}. One coin swaps a phrase you are stuck with for a fresh one.

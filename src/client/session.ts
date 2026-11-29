@@ -15,7 +15,7 @@ import {
   type ScoreRow,
   type ServerMessage,
 } from '../shared/protocol';
-import { applyAction, type Accusation, type Action, type Card, type Game } from '../shared/rules';
+import { applyAction, type Action, type Card, type Game } from '../shared/rules';
 import { DEFAULT_SETTINGS, normalizeSettings, type GameSettings } from '../shared/settings';
 import { account } from './account';
 import { deviceId, load, save } from './storage';
@@ -29,11 +29,10 @@ export interface SessionState {
   settings: GameSettings;
   phase: RoomPhase;
   connection: Connection;
-  you: { id: string; name: string; hand: Card[]; badges: number; swapCredits: number; smuggled: Phrase[]; seized: number; catchphrase: Card | null; catchCount: number };
+  you: { id: string; name: string; hand: Card[]; swapCredits: number; smuggled: Phrase[]; seized: number; catchphrase: Card | null; catchCount: number };
   players: ScoreRow[];
   hostId: string | null;
   pileCount: number;
-  accusation: Accusation | null;
   winner: { id: string; name: string; phrases: Phrase[] } | null;
   /** Offline only. */
   playerNumber?: number;
@@ -129,11 +128,7 @@ export abstract class Session {
   /** Own up to being caught. Synced games can name who caught you. */
   caught(_cardId: string, _catcherId?: string): void {}
   caughtSomeone(): void {}
-  wrongCall(): void {}
   // Synced only.
-  accuse(_playerId: string): void {}
-  resolve(_cardId: string | null): void {}
-  cancelAccusation(): void {}
   start(): void {}
   again(): void {}
   rename(_name: string): void {}
@@ -189,11 +184,10 @@ export class OfflineSession extends Session {
       settings,
       phase: game.winnerId ? 'over' : 'playing',
       connection: 'local',
-      you: { id: me.id, name, hand: me.hand, badges: me.badges, swapCredits: me.swapCredits, smuggled: me.smuggled, seized: me.seized.length, catchphrase: me.catchphrase ?? null, catchCount: me.catchCount ?? 0 },
-      players: [{ id: me.id, name, connected: true, cards: me.hand.length, badges: me.badges, smuggled: me.smuggled.length, seized: me.seized.length, catchCount: me.catchCount ?? 0 }],
+      you: { id: me.id, name, hand: me.hand, swapCredits: me.swapCredits, smuggled: me.smuggled, seized: me.seized.length, catchphrase: me.catchphrase ?? null, catchCount: me.catchCount ?? 0 },
+      players: [{ id: me.id, name, connected: true, cards: me.hand.length, coins: me.swapCredits, smuggled: me.smuggled.length, seized: me.seized.length, catchCount: me.catchCount ?? 0 }],
       hostId: null,
       pileCount: game.pile.length,
-      accusation: null,
       winner: game.winnerId ? { id: me.id, name, phrases: me.smuggled } : null,
       playerNumber,
       manifest: manifestNumber(code, packs, settings),
@@ -217,7 +211,6 @@ export class OfflineSession extends Session {
   smuggle(cardId: string) { this.act({ type: 'smuggle', playerId: OFFLINE_PLAYER_ID, cardId, now: Date.now() }); }
   caught(cardId: string) { this.act({ type: 'caught', playerId: OFFLINE_PLAYER_ID, cardId }); }
   caughtSomeone() { this.act({ type: 'grantSwap', playerId: OFFLINE_PLAYER_ID }); }
-  wrongCall() { this.act({ type: 'wrongCall', playerId: OFFLINE_PLAYER_ID }); }
   swap(cardId: string | null) { this.act({ type: 'swap', playerId: OFFLINE_PLAYER_ID, cardId }); }
   leave() {
     dropGame(this.id);
@@ -245,8 +238,6 @@ const FATAL: Record<string, string> = {
 };
 
 const RULE_MESSAGES: Record<string, string> = {
-  'no-badges': 'No badges left: you cannot call anyone.',
-  'accusation-pending': 'Hold on, a call is being settled.',
   'timer-running': 'Not yet! The 30 seconds are not up.',
   'timer-expired': 'Too late: that phrase had already cleared.',
   'pile-empty': 'The crate is empty: no phrases left to draw.',
@@ -311,7 +302,6 @@ export class SyncSession extends Session {
         id: v?.you.id ?? '',
         name: me?.name ?? this.data.name,
         hand: v?.you.hand ?? [],
-        badges: v?.you.badges ?? 0,
         swapCredits: v?.you.swapCredits ?? 0,
         smuggled: v?.you.smuggled ?? [],
         seized: v?.you.seized ?? 0,
@@ -321,7 +311,6 @@ export class SyncSession extends Session {
       players: v?.players ?? [],
       hostId: v?.hostId ?? null,
       pileCount: v?.pileCount ?? 0,
-      accusation: v?.accusation ?? null,
       winner: v?.winner ?? null,
       fatal,
     };
@@ -485,9 +474,6 @@ export class SyncSession extends Session {
   smuggle(cardId: string) { this.send({ t: 'smuggle', cardId }); }
   caught(cardId: string, catcherId?: string) { this.send({ t: 'caught', cardId, ...(catcherId ? { catcherId } : {}) }); }
   swap(cardId: string | null) { this.send({ t: 'swap', cardId }); }
-  accuse(playerId: string) { this.send({ t: 'accuse', accusedId: playerId }); }
-  resolve(cardId: string | null) { this.send({ t: 'resolve', cardId }); }
-  cancelAccusation() { this.send({ t: 'cancelAccusation' }); }
   start() { this.send({ t: 'start' }); }
   again() { this.send({ t: 'again' }); }
   rename(name: string) {

@@ -286,18 +286,9 @@ h1, h2, h3, p { margin: 0; }
 .hud .count { font-family: var(--stencil); font-weight: 700; font-size: 2.100rem; line-height: 1; text-shadow: 0 2px 0 #000; display: inline-block; }
 @keyframes pop { 40% { transform: scale(1.5) rotate(-8deg); color: var(--lamp); } }
 .hud .count.pop { animation: pop 0.4s; }
-.badges { display: flex; gap: 3px; }
-.badge { width: 24px; height: 28px; filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.6)); transition: transform 0.3s; }
-.badge path { fill: var(--lamp); stroke: #7a5208; stroke-width: 1.500; }
-.badge.spent { transform: rotate(18deg) scale(0.85); }
-.badge.spent path { fill: rgba(0, 0, 0, 0.35); stroke: rgba(228, 213, 177, 0.3); }
 .conn { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--lamp); animation: pulse 1.200s infinite; }
 @keyframes pulse { 50% { opacity: 0.35; } }
 
-@keyframes hazard { to { background-position: 40px 0, 0 0; } }
-.banner { margin: 0 12px 8px; padding: 10px 12px; border-radius: 4px; color: #fff1e6; font-weight: 600; display: flex; align-items: center; gap: 10px;
-  background: repeating-linear-gradient(-45deg, rgba(0, 0, 0, 0.22) 0 10px, transparent 10px 20px), var(--red); animation: hazard 0.9s linear infinite, slidein 0.25s both; box-shadow: 0 6px 14px rgba(0, 0, 0, 0.5); }
-.banner .stencil { font-size: 1.05rem; }
 
 .handwrap { flex: 1; min-height: 0; position: relative; }
 .hand { height: 100%; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 6px calc(var(--safe-r) + 14px) 18px calc(var(--safe-l) + 14px); display: flex; flex-direction: column; gap: 12px; }
@@ -421,19 +412,13 @@ h1, h2, h3, p { margin: 0; }
 /* The dock: a riveted steel plate under your thumb. */
 .dock { display: grid; grid-template-columns: 76px 1fr 76px; gap: 10px; padding: 12px calc(var(--safe-r) + 12px) calc(var(--safe-b) + 12px) calc(var(--safe-l) + 12px);
   background: radial-gradient(circle at 8px 8px, rgba(0, 0, 0, 0.6) 0 2.500px, transparent 3px) 0 0 / 33.300% 100%, linear-gradient(180deg, #2a2a26, #171714); box-shadow: 0 -3px 0 rgba(255, 255, 255, 0.06), 0 -12px 22px rgba(0, 0, 0, 0.55); position: relative; z-index: 6; }
+.dock.two { grid-template-columns: 1fr 1fr; }
+.dock.two .side { flex-direction: row; gap: 10px; font-size: 0.85rem; }
 .dock .side { min-height: 66px; border-radius: 6px; background: linear-gradient(180deg, #3a3a34, #24241f); box-shadow: 0 4px 0 #000, inset 0 1px 0 rgba(255, 255, 255, 0.12); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 0.68rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; transition: transform 0.07s, box-shadow 0.07s; }
 .dock .side:active { transform: translateY(3px); box-shadow: 0 1px 0 #000; }
 .dock .side svg { width: 26px; height: 26px; }
 .dock .side[aria-pressed='true'] { background: linear-gradient(180deg, #f7c653, #dc9b1f); color: var(--ink); }
 .dock .btn { min-height: 66px; min-width: 0; font-size: 1.300rem; padding: 10px 6px; letter-spacing: 0.04em; }
-@keyframes beacon { 50% { box-shadow: 0 5px 0 #57130b, 0 0 30px rgba(255, 70, 40, 0.65); } }
-.dock .btn.red:not(:disabled) { animation: beacon 2.400s ease-in-out infinite; }
-/* Full-screen CONTRABAND! slam when a call goes up. */
-.splash { position: absolute; inset: 0; z-index: 44; display: grid; place-items: center; pointer-events: none; background: radial-gradient(circle, rgba(194, 51, 31, 0.35), rgba(0, 0, 0, 0.7)); animation: splashout 1.500s both; }
-@keyframes splashout { 0% { opacity: 0; } 8% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
-.splash span { font-family: var(--stencil); font-weight: 700; text-transform: uppercase; font-size: clamp(2.600rem, 14vw, 4rem); color: #fff1e6; padding: 6px 18px; border: 8px double #fff1e6; background: var(--red); transform: rotate(-8deg); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.7); animation: slam 0.45s cubic-bezier(0.3, 0, 0.2, 1) both; text-align: center; line-height: 1; }
-.splash span small { display: block; font-family: var(--marker); font-size: 1rem; letter-spacing: 0; text-transform: none; margin-top: 6px; }
-@keyframes slam { 0% { transform: rotate(-8deg) scale(4); opacity: 0; } 60% { transform: rotate(-8deg) scale(0.92); opacity: 1; } 80% { transform: rotate(-8deg) scale(1.05); } 100% { transform: rotate(-8deg) scale(1); } }
 
 /* ---------- several games at once ---------- */
 .stage { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -475,9 +460,6 @@ h1, h2, h3, p { margin: 0; }
 .scores td:first-child { font-family: var(--typed); font-weight: 400; font-size: 1.05rem; }
 .scores .name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .scores .rank { display: block; font-family: var(--marker); font-size: 0.8rem; color: var(--red-dark); }
-.scores .badge { width: 16px; height: 19px; filter: none; }
-.scores .badge path { fill: var(--ink); stroke: var(--ink); }
-.scores .badge.spent path { fill: transparent; stroke: #8a7648; }
 .scores .kick { font-family: var(--ui); font-size: 0.72rem; font-weight: 700; text-decoration: underline; min-height: 32px; padding: 0 4px; color: var(--red-dark); }
 .scores tr.lead td:first-child::before { content: '★ '; color: var(--red); }
 

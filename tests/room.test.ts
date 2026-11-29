@@ -228,17 +228,12 @@ describe('rooms', () => {
     let room = must(lobby(), 'dev-a', { t: 'start' });
     const card = view(room, 'dev-a').you.hand[0];
     room = must(room, 'dev-a', { t: 'declare', cardId: card.id });
-    room = must(room, 'dev-b', { t: 'accuse', accusedId: 'p1' }, T0 + 1000);
-    let out = send(room, 'dev-a', { t: 'resolve', cardId: card.id }, T0 + 2000);
+    let out = send(room, 'dev-a', { t: 'caught', cardId: card.id, catcherId: 'p2' }, T0 + 2000);
     expect(out.awards).toEqual([
       { memberId: 'p1', delta: { seized: 1 } },
       { memberId: 'p2', delta: { busts: 1 } },
     ]);
     room = must(out.room, 'dev-b', { t: 'swap', cardId: null });
-    room = must(room, 'dev-c', { t: 'accuse', accusedId: 'p2' });
-    out = send(room, 'dev-b', { t: 'resolve', cardId: null });
-    expect(out.awards).toEqual([{ memberId: 'p3', delta: { wrongCalls: 1 } }]);
-    room = out.room!;
 
     let now = T0 + 10_000;
     const hand = view(room, 'dev-b').you.hand;
@@ -287,38 +282,34 @@ describe('rooms', () => {
     expect(view(room, 'dev-a').you.seized).toBe(2);
   });
 
-  it('runs a full bust: accuse, confirm, swap', () => {
+  it('the whole catch is one message: the caught player names who got them', () => {
     let room = must(lobby(), 'dev-a', { t: 'start' });
     const card = view(room, 'dev-a').you.hand[0];
     room = must(room, 'dev-a', { t: 'declare', cardId: card.id });
-    room = must(room, 'dev-b', { t: 'accuse', accusedId: view(room, 'dev-a').you.id }, T0 + 5000);
-    expect(view(room, 'dev-c').accusation).toMatchObject({ callerId: 'p2', accusedId: 'p1' });
-    expect(send(room, 'dev-c', { t: 'resolve', cardId: null }).error).toEqual({ code: 'rule', detail: 'not-accused' });
-
-    const out = send(room, 'dev-a', { t: 'resolve', cardId: card.id }, T0 + 8000);
+    const out = send(room, 'dev-a', { t: 'caught', cardId: card.id, catcherId: 'p2' }, T0 + 8000);
     expect(out.news).toEqual([{ kind: 'seized', name: 'Ada', by: 'Bo', text: card.text }]);
     room = out.room!;
     expect(view(room, 'dev-a').you.hand).toHaveLength(HAND_SIZE);
+    // The catcher is paid a bounty coin, visible on the scoreboard, and spends it when they like.
     expect(view(room, 'dev-b').you.swapCredits).toBe(1);
+    expect(view(room, 'dev-c').players.map((p) => p.coins)).toEqual([0, 1, 0]);
     const swapOut = view(room, 'dev-b').you.hand[0].id;
     room = must(room, 'dev-b', { t: 'swap', cardId: swapOut });
     expect(view(room, 'dev-b').you.hand.some((c) => c.id === swapOut)).toBe(false);
     expect(view(room, 'dev-b').you.swapCredits).toBe(0);
   });
 
-  it('a denied call announces the penalty; the host can void a stuck call', () => {
-    let room = must(lobby(), 'dev-a', { t: 'start' });
-    room = must(room, 'dev-b', { t: 'accuse', accusedId: 'p3' });
-    const out = send(room, 'dev-c', { t: 'resolve', cardId: null });
-    expect(out.news).toEqual([{ kind: 'wrongCall', name: 'Bo', accused: 'Cy', badgesLeft: 2 }]);
-    room = out.room!;
-    expect(view(room, 'dev-a').players[1]).toMatchObject({ badges: 2, cards: 6 });
-
-    room = must(room, 'dev-b', { t: 'accuse', accusedId: 'p3' });
-    expect(send(room, 'dev-b', { t: 'cancelAccusation' }).error?.code).toBe('not-host');
-    room = must(room, 'dev-a', { t: 'cancelAccusation' });
-    expect(room.game!.accusation).toBeNull();
-    expect(view(room, 'dev-a').players[1].badges).toBe(2);
+  it('has no Contraband! calls, badges or penalties left', () => {
+    const room = must(lobby(), 'dev-a', { t: 'start' });
+    for (const msg of [{ t: 'accuse', accusedId: 'p3' }, { t: 'resolve', cardId: null }, { t: 'cancelAccusation' }]) {
+      // What an out-of-date app might still send is refused and changes nothing.
+      const out = send(room, 'dev-b', msg as unknown as ClientMessage);
+      expect(out.error?.code).toBe('bad-message');
+      expect(out.room).toBe(room);
+    }
+    const seen = JSON.stringify(view(room, 'dev-a'));
+    expect(seen).not.toContain('badges');
+    expect(seen).not.toContain('accusation');
   });
 
   it('announces the winner with their smuggled phrases to everyone', () => {
