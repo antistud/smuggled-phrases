@@ -1,0 +1,11 @@
+# Copy to .dev.vars (which is git-ignored) for `npm run dev:worker`. Never commit real keys.
+# Production values are set with `npx wrangler secret put <NAME>`.
+
+# Sign-in email. Leave unset locally: DEV_MAGIC_LINKS shows the link and code in the app instead.
+# RESEND_API_KEY=re_xxxxxxxxxxxxxxxx
+
+# Garish Games CRM. Leave unset and nothing is sent.
+# GARISH_CRM_KEY=replace-with-the-key-for-this-game
+
+# Unlocks POST /api/admin/crm-backfill. Leave unset and the route does not exist.
+# ADMIN_KEY=replace-with-a-long-random-string

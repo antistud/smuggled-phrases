@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "description": "Smuggled Phrases — an in-person party game. Nothing to declare. Plenty to say.",
+  "author": "Garish Games (https://garish.us)",
+  "homepage": "https://smuggled.garish.us",
   "scripts": {
     "dev": "vite",
     "dev:worker": "wrangler dev --var DEV_MAGIC_LINKS:true",

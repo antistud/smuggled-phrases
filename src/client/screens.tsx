@@ -12,7 +12,7 @@ import { reducedMotion } from './fx';
 import { isMuted, setMuted, sfx } from './sfx';
 import { OfflineSession, SyncSession, type Session, type SessionState } from './session';
 import { load, save } from './storage';
-import { Badges, Icon, Sheet, TopBar } from './ui';
+import { Credit, Badges, Icon, Sheet, TopBar } from './ui';
 
 // ------------------------------------------------------------------- home
 
@@ -170,6 +170,7 @@ export function Home(props: {
         <div class="row" style="justify-content:center">
           <button class="link" onClick={props.onAccount}>{me ? `Signed in: ${me.name || me.email}` : 'Sign in to save progress'}</button>
         </div>
+        <Credit />
       </div>
     </div>
   );
@@ -248,18 +249,20 @@ export function AccountScreen(props: { onBack?: () => void; onHowTo?: () => void
 
   return (
     <div class="screen">
-      <TopBar title="Sign in" onBack={props.onBack} />
+      {props.onBack ? (
+        <TopBar title="Sign in" onBack={props.onBack} />
+      ) : (
+        <div style="text-align:center;margin:8px 0 22px">
+          <h1 class="wordmark">
+            <span class="stencil w1">Smuggled</span>
+            <span class="stencil w2">Phrases</span>
+          </h1>
+          <p class="tagline">Nothing to declare. Plenty to say.</p>
+        </div>
+      )}
       <div class="stack" style="gap:16px">
-        {props.onHowTo && (
-          <>
-            <p style="margin:0">A party game of sneaking silly phrases into normal conversation without getting caught.</p>
-            <button class="btn ghost" onClick={props.onHowTo}>
-              <Icon name="list" /> How to play
-            </button>
-          </>
-        )}
-        {!props.onBack && <p class="marker" style="font-size:1.1rem;margin:0">Papers, please. Sign in to play.</p>}
-        <p class="muted">No password. We email you a link and a 6-digit code, and your rap sheet follows you to any phone.</p>
+        {props.onHowTo && <p style="margin:0;text-align:center">A party game of sneaking silly phrases into normal conversation without getting caught.</p>}
+        {!props.onBack && <p class="marker" style="font-size:1.1rem;margin:22px 0 0">Papers, please. Sign in to play.</p>}
         {!sentTo ? (
           <>
             <label class="field">
@@ -267,6 +270,8 @@ export function AccountScreen(props: { onBack?: () => void; onHowTo?: () => void
               <input type="email" value={email} placeholder="you@example.com" autocomplete="email" inputMode="email" autocapitalize="none" enterkeyhint="send"
                 onInput={(e) => setEmail((e.target as HTMLInputElement).value)} onKeyDown={(e) => e.key === 'Enter' && send()} />
             </label>
+            <p class="muted" style="margin:-8px 0 0;font-style:italic;font-size:.85rem">No password. We email you a link and a 6-digit code, and your rap sheet follows you to any phone.</p>
+            <p class="muted" style="margin:-8px 0 0;font-style:italic;font-size:.85rem">Signing in puts you on the Garish Games mailing list: about one email a month, and you can unsubscribe any time.</p>
             <button class="btn amber" disabled={busy || !email.includes('@')} onClick={send}>{busy ? 'Sending…' : 'Email me a link'}</button>
           </>
         ) : (
@@ -287,7 +292,13 @@ export function AccountScreen(props: { onBack?: () => void; onHowTo?: () => void
           </>
         )}
         {error && <p class="note bad" role="alert">{error}</p>}
+        {props.onHowTo && (
+          <button class="btn ghost" style="margin-top:52px" onClick={props.onHowTo}>
+            <Icon name="list" /> How to play
+          </button>
+        )}
       </div>
+      {!props.onBack && <Credit />}
     </div>
   );
 }
@@ -807,6 +818,7 @@ export function HowTo(props: { settings?: GameSettings; onBack: () => void }) {
         Read the full rules
       </a>
       <button class="btn" onClick={props.onBack}>Got it</button>
+      <Credit />
     </div>
   );
 }

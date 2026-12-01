@@ -25,6 +25,8 @@ export async function sendLoginEmail(env: MailEnv, to: string, link: string, cod
     `Or type this code into the app: ${code}`,
     '',
     'Both expire in 15 minutes and work once. If you did not ask for this, ignore it.',
+    '',
+    'Smuggled Phrases is a Garish Games game: https://garish.us',
   ].join('\n');
   const html = `<div style="font-family:Georgia,serif;max-width:440px;margin:0 auto;padding:24px;background:#e4d5b1;color:#1d1a16">
   <h1 style="font-size:22px;letter-spacing:2px;text-transform:uppercase;margin:0 0 12px">Smuggled Phrases</h1>
@@ -33,6 +35,7 @@ export async function sendLoginEmail(env: MailEnv, to: string, link: string, cod
   <p>Or type this code into the app:</p>
   <p style="font-size:32px;letter-spacing:8px;font-family:monospace;margin:8px 0"><strong>${code}</strong></p>
   <p style="font-size:13px;color:#5a4a2a">Both expire in 15 minutes and work once. If you did not ask for this, ignore it.</p>
+  <p style="font-size:12px;color:#5a4a2a;margin-top:18px;border-top:1px solid #b9a777;padding-top:10px">Smuggled Phrases is a <a href="https://garish.us" style="color:#5a4a2a">Garish Games</a> game.</p>
 </div>`;
   try {
     const res = await fetch('https://api.resend.com/emails', {

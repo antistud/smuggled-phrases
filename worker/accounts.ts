@@ -25,6 +25,7 @@ import {
   withoutRoom,
   withRoom,
 } from '../src/shared/account';
+import { gameFinishedEvent, reportSignIn, sendCrmEvents, signupEvent, type CrmEnv, type CrmEvent, type FinishedGame } from './crm';
 import { sendLoginEmail, type MailEnv } from './mail';
 
 export async function sha256(text: string): Promise<string> {
@@ -62,7 +63,7 @@ export type ApiError = AccountError | 'email-not-configured' | 'email-failed';
 export type LoginStarted = { ok: true; dev?: { link: string; code: string } } | { ok: false; error: ApiError };
 export type LoginFinished = { ok: true; session: string; account: PublicAccount } | { ok: false; error: ApiError };
 
-export class AccountObject extends DurableObject<MailEnv> {
+export class AccountObject extends DurableObject<MailEnv & CrmEnv> {
   private account: Account | null | undefined;
 
   private async load(): Promise<Account | null> {
@@ -112,6 +113,9 @@ export class AccountObject extends DurableObject<MailEnv> {
     );
     await this.save(step.account);
     if (!step.ok) return { ok: false, error: step.error };
+    // The first time this address is verified, tell the Garish Games CRM about the new player.
+    // In the background: it must never hold up or fail the sign-in.
+    this.ctx.waitUntil(reportSignIn(this.env, account, step.account, key));
     return { ok: true, session: `${key}.${secret}`, account: await this.pub(step.account) };
   }
 
@@ -151,6 +155,22 @@ export class AccountObject extends DurableObject<MailEnv> {
   async award(delta: StatDelta): Promise<void> {
     const account = await this.load();
     if (account?.verifiedAt) await this.save(recordStats(account, delta));
+  }
+
+  /** Called by rooms only: this player just finished a game. Reported to the CRM, best effort. */
+  async gameFinished(key: string, game: FinishedGame): Promise<void> {
+    const account = await this.load();
+    if (account?.verifiedAt) await sendCrmEvents(this.env, [gameFinishedEvent(account, key, game)]);
+  }
+
+  /**
+   * Called by the admin back-fill only: the "player.signup" event for this account, dated to
+   * when it was created, or null if nobody ever signed in to it.
+   */
+  async signupForBackfill(): Promise<CrmEvent | null> {
+    const account = await this.load();
+    if (!account?.verifiedAt) return null;
+    return signupEvent(account, await accountKey(account.email), account.createdAt);
   }
 
   /** Called by rooms only: this account took (or came back to) a seat in a room. */

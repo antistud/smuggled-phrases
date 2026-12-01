@@ -93,6 +93,24 @@ export function Icon(props: { name: keyof typeof ICONS }) {
   );
 }
 
+const GARISH = 'https://garish.us';
+
+/** Who made this. Sits at the foot of the quiet screens, never in a game. */
+export function Credit() {
+  return (
+    <p class="credit">
+      Designed and built by{' '}
+      <a href={GARISH} target="_blank" rel="noopener">
+        Garish Games
+      </a>
+      <span>Loud, joyful tabletop games · © {new Date().getFullYear()}</span>
+      <a class="more" href={`${GARISH}/games/`} target="_blank" rel="noopener">
+        More games from Garish Games
+      </a>
+    </p>
+  );
+}
+
 export interface Toast {
   id: number;
   stamp?: { text: string; green?: boolean };

@@ -2,6 +2,8 @@
 
 > Nothing to declare. Plenty to say.
 
+A [Garish Games](https://garish.us) game. Play it at [smuggled.garish.us](https://smuggled.garish.us).
+
 An in-person party game, as an installable PWA. Every phone privately holds a hand of silly
 phrases. Work one into the real conversation without anyone noticing and you have smuggled it.
 The app only manages hands, timers and scoring; all of the play happens out loud.
@@ -87,6 +89,22 @@ The app opens on the sign-in screen until the phone is signed in, and the server
 a synced room without a valid sign-in. Anyone can change their name after joining, from the lobby or the scoreboard, and
 everyone is told. The rules pop up once, the first time a game is dealt on a phone.
 
+### Garish Games CRM and mailing list
+
+Smuggled Phrases is a [Garish Games](https://garish.us) game, and new players are reported to the
+Garish Games CRM, which adds them to its mailing list (about one email a month, with an
+unsubscribe link). The sign-in screen says so.
+
+- **`player.signup`** is sent once per account, the first time an email address is verified
+  (first successful link or code sign-in). Later sign-ins and new devices send nothing.
+- **`game.finished`** is sent for each signed-in player when a game ends, with whether they won,
+  how many phrases they smuggled and had seized, the number of players and the room code.
+
+Only the email address, the display name and those game facts are sent: never sign-in codes,
+tokens, sessions or IP addresses. It all happens in the Worker (`worker/crm.ts`), in the
+background, with a 5-second timeout; if the CRM is slow or down, sign-in and play carry on and a
+short warning is logged. The key never reaches the browser. With no key set, nothing is sent.
+
 ## Rooms
 
 The host opens a room; others join by code, link or QR. The server owns the deck and every draw.
@@ -139,6 +157,8 @@ src/
 worker/index.ts     Worker entry, account API routes and the RoomObject Durable Object
 worker/accounts.ts  AccountObject Durable Object: hashing, storage, awards from rooms
 worker/mail.ts      the sign-in email
+worker/crm.ts       reports new players and finished games to the Garish Games CRM
+scripts/crm-backfill.mjs  one-off: report existing accounts to the CRM
 tests/              rules, seeded deal, packs, room logic
 ```
 
@@ -198,13 +218,43 @@ and add the sender (and, if you use a custom domain, the public address) to `wra
 `APP_ORIGIN` is the address put in sign-in links; without it the Worker uses the address the
 request arrived on. To use a different email provider, change the one `fetch` in `worker/mail.ts`.
 
+### Turning on the Garish Games CRM
+
+Optional. Without the key the game works exactly the same and reports nothing.
+
+```sh
+npx wrangler secret put GARISH_CRM_KEY        # the key the CRM issued for this game
+```
+
+`GARISH_CRM_URL` is a plain var in `wrangler.jsonc` and defaults to
+`https://garish.us/api/v1/events`. For local runs, copy `.dev.vars.example` to `.dev.vars`
+(git-ignored) and fill in a key there; never commit a real one.
+
+To report the accounts that existed before the CRM was connected, run the one-off back-fill. It
+sends `player.signup` for every account that has signed in, in batches of 100, dated to when the
+account was created. It uses the same `signup:<account id>` idempotency key as live sign-ups, so
+running it twice (or after some players were already reported) creates no duplicates.
+
+```sh
+npx wrangler secret put ADMIN_KEY             # any long random string; unlocks the admin route
+CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=... ADMIN_KEY=... node scripts/crm-backfill.mjs --dry-run
+CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=... ADMIN_KEY=... node scripts/crm-backfill.mjs
+npx wrangler secret delete ADMIN_KEY          # closes the admin route again
+```
+
+The Cloudflare token needs read access to Workers on the account: accounts are Durable Objects
+keyed by a hash of the email, so the script asks Cloudflare for the list of account objects and
+hands their ids to `POST /api/admin/crm-backfill`, which reads each account and sends the batch.
+Without `ADMIN_KEY` set that route answers 404.
+
 Security notes: link tokens, codes and sessions are stored only as SHA-256 hashes; a code locks
 after 5 wrong tries; each address gets at most one email every 45 seconds and 6 an hour; sessions
 last 180 days and are revoked by signing out. There is no per-IP rate limit, so if the sign-in
 endpoint is abused add a Cloudflare rate limiting rule on `/api/auth/request`.
 
-`wrangler.jsonc` holds the config: assets from `dist/`, the `ROOMS` and `ACCOUNTS` Durable Object bindings and their
-migrations. Add a `routes` entry or a custom domain in the Cloudflare dashboard if you want one.
+`wrangler.jsonc` holds the config: assets from `dist/`, the `ROOMS` and `ACCOUNTS` Durable Object bindings, their
+migrations and the plain vars (`MAIL_FROM`, `GARISH_CRM_URL`). Secrets (`RESEND_API_KEY`, `GARISH_CRM_KEY`,
+`ADMIN_KEY`) are set with `wrangler secret put` and are never in the repo. Add a `routes` entry or a custom domain in the Cloudflare dashboard if you want one.
 
 If you host the static app somewhere else, build with `VITE_API_BASE=https://your-worker.example`
 so the app knows where the rooms live. Offline mode needs no backend at all: any static host works.
@@ -265,3 +315,13 @@ laid over the top and never receives input.
   The host can void a stuck call or remove a player whose phone has gone away, and if the host
   leaves, the next player becomes host.
 - **Regenerating icons**: edit `public/icons/icon.svg`, then `npm run icons` (needs Playwright).
+
+## Credits
+
+Smuggled Phrases was designed and built by [Garish Games](https://garish.us), an independent
+publisher of loud, joyful tabletop games, including [Rescue Mac](https://garish.us/games/rescue-mac/)
+and [Decknforge](https://garish.us/games/decknforge/). Play it at
+[smuggled.garish.us](https://smuggled.garish.us). Got a game of your own?
+[Get in touch](https://garish.us/contact/).
+
+© 2026 Garish Games.

@@ -3,7 +3,10 @@
   "name": "smuggled-phrases",
   "main": "worker/index.ts",
   "compatibility_date": "2025-06-01",
-  "routes": [{ "pattern": "smuggled.qiiver.com", "custom_domain": true }],
+  "routes": [
+    { "pattern": "smuggled.qiiver.com", "custom_domain": true },
+    { "pattern": "smuggled.garish.us", "custom_domain": true }
+  ],
   // The built PWA. Unknown paths fall back to index.html; /api/* always hits the Worker.
   "assets": {
     "directory": "./dist",
@@ -21,8 +24,12 @@
     { "tag": "v1", "new_sqlite_classes": ["RoomObject"] },
     { "tag": "v2", "new_sqlite_classes": ["AccountObject"] }
   ],
-  // Email sign-in: RESEND_API_KEY is a secret (npx wrangler secret put RESEND_API_KEY), never in this file.
+  // Secrets are never in this file. Set them with `npx wrangler secret put <NAME>`:
+  //   RESEND_API_KEY   sign-in email
+  //   GARISH_CRM_KEY   reports new players to the Garish Games CRM (unset = the integration is off)
+  //   ADMIN_KEY        unlocks /api/admin/crm-backfill (unset = the route does not exist)
   "vars": {
-    "MAIL_FROM": "Smuggled Phrases <noreply@send.qiiver.com>"
+    "MAIL_FROM": "Smuggled Phrases <noreply@send.qiiver.com>",
+    "GARISH_CRM_URL": "https://garish.us/api/v1/events"
   }
 }

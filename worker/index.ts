@@ -16,16 +16,73 @@ import { handleMessage, moveSeat, viewFor, type Room } from '../src/shared/room'
 
 import { isValidEmail, normalizeEmail } from '../src/shared/account';
 import { accountKey, AccountObject, sha256, splitCredential } from './accounts';
+import { CRM_BATCH_SIZE, sendCrmEvents, type CrmEnv, type CrmEvent } from './crm';
 import type { MailEnv } from './mail';
 
 export { AccountObject };
 
-interface Env extends MailEnv {
+interface Env extends MailEnv, CrmEnv {
   ROOMS: DurableObjectNamespace<RoomObject>;
   ACCOUNTS: DurableObjectNamespace<AccountObject>;
   ASSETS: Fetcher;
   /** Optional: the public origin to put in sign-in links. Defaults to the request's origin. */
   APP_ORIGIN?: string;
+  /** Secret: unlocks the admin routes (the CRM back-fill). Unset means they do not exist. */
+  ADMIN_KEY?: string;
+}
+
+/**
+ * Admin only: POST /api/admin/crm-backfill { ids: [...Durable Object ids of accounts] }.
+ * Sends "player.signup" to the CRM for each of those accounts that has signed in, as one
+ * batch, dated to the account's creation. The idempotency key makes a second run harmless.
+ * scripts/crm-backfill.mjs lists the ids and calls this in batches of 100.
+ */
+async function crmBackfill(request: Request, env: Env): Promise<Response> {
+  const notFound = new Response('Not found', { status: 404 });
+  if (!env.ADMIN_KEY || request.method !== 'POST') return notFound;
+  const given = (request.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
+  // Compare hashes so the check takes the same time whatever was sent.
+  if ((await sha256(given)) !== (await sha256(env.ADMIN_KEY))) return notFound;
+  if (!env.GARISH_CRM_KEY) return Response.json({ ok: false, error: 'crm-not-configured' }, { status: 503 });
+
+  let ids: unknown;
+  try {
+    ids = ((await request.json()) as { ids?: unknown }).ids;
+  } catch {
+    return Response.json({ ok: false, error: 'bad-request' }, { status: 400 });
+  }
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > CRM_BATCH_SIZE || !ids.every((id) => typeof id === 'string' && /^[0-9a-f]{64}$/.test(id))) {
+    return Response.json({ ok: false, error: 'bad-request', detail: `ids: 1 to ${CRM_BATCH_SIZE} Durable Object ids` }, { status: 400 });
+  }
+
+  const events: CrmEvent[] = [];
+  let skipped = 0;
+  for (const id of ids as string[]) {
+    try {
+      const event = await env.ACCOUNTS.get(env.ACCOUNTS.idFromString(id)).signupForBackfill();
+      if (event) events.push(event);
+      else skipped += 1;
+    } catch {
+      skipped += 1;
+    }
+  }
+  if (events.length === 0) return Response.json({ ok: true, accounts: ids.length, sent: 0, skipped });
+  const outcome = await sendCrmEvents(env, events);
+  const ok = outcome.sent && outcome.ok;
+  // Counts and the CRM's own per-event results only: no email addresses in the reply.
+  const results = outcome.sent && Array.isArray((outcome.body as { results?: unknown[] } | undefined)?.results) ? (outcome.body as { results: { created?: boolean; duplicate?: boolean }[] }).results : [];
+  return Response.json(
+    {
+      ok,
+      accounts: ids.length,
+      sent: ok ? events.length : 0,
+      skipped,
+      created: results.filter((r) => r?.created).length,
+      duplicates: results.filter((r) => r?.duplicate).length,
+      status: outcome.sent ? outcome.status : undefined,
+    },
+    { status: ok ? 200 : 502 },
+  );
 }
 
 const CORS = {
@@ -110,6 +167,7 @@ export default {
       headers.set('X-Room-Code', code);
       return stub.fetch(new Request(request, { headers }));
     }
+    if (url.pathname === '/api/admin/crm-backfill') return crmBackfill(request, env);
     if (url.pathname.startsWith('/api/auth/') || url.pathname.startsWith('/api/me')) return accountApi(request, env, url.pathname);
     if (url.pathname.startsWith('/api/')) return new Response('Not found', { status: 404 });
     return env.ASSETS.fetch(request);
@@ -282,7 +340,22 @@ export class RoomObject extends DurableObject<Env> {
     // Count progress for signed-in players. Done here, on the server, so it cannot be faked.
     for (const award of outcome.awards ?? []) {
       const key = (outcome.room ?? room)?.members.find((m) => m.id === award.memberId)?.account;
-      if (key) this.ctx.waitUntil(this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName(key)).award(award.delta).catch(() => {}));
+      if (!key) continue;
+      const stub = this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName(key));
+      this.ctx.waitUntil(stub.award(award.delta).catch(() => {}));
+      // "games" is only ever awarded when a game ends, so this is the moment to tell the CRM.
+      const player = award.delta.games ? outcome.room?.game?.players[award.memberId] : undefined;
+      if (player && outcome.room?.game) {
+        const finished = {
+          room: this.code,
+          won: outcome.room.game.winnerId === award.memberId,
+          smuggled: player.smuggled.length,
+          seized: player.seized.length,
+          players: Object.keys(outcome.room.game.players).length,
+          endedAt: Date.now(),
+        };
+        this.ctx.waitUntil(stub.gameFinished(key, finished).catch(() => {}));
+      }
     }
 
     this.room = outcome.room;
