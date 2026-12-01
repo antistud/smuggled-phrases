@@ -124,7 +124,6 @@ export function toAwards(game: Game, events: GameEvent[]): { memberId: string; d
       add(e.playerId, 'seized');
       add(e.catcherId, 'busts');
     }
-    if (e.type === 'wrongCall') add(e.playerId, 'wrongCalls');
     if (e.type === 'won') {
       add(e.playerId, 'getaways');
       for (const id of Object.keys(game.players)) add(id, 'games');
@@ -144,10 +143,6 @@ function toNews(room: Room, events: GameEvent[]): Announcement[] {
     if (e.type === 'catchphraseCaught') {
       news.push({ kind: 'catchphraseCaught', name: nameOf(room, e.playerId) ?? '?', by: nameOf(room, e.catcherId), text: e.phrase.text });
     }
-    if (e.type === 'wrongCall') {
-      news.push({ kind: 'wrongCall', name: nameOf(room, e.playerId) ?? '?', accused: nameOf(room, e.accusedId), badgesLeft: e.badgesLeft });
-    }
-    if (e.type === 'accusationCancelled') news.push({ kind: 'cancelled' });
   }
   return news;
 }
@@ -254,21 +249,16 @@ export function handleMessage(
     case 'smuggle':
       return play({ type: 'smuggle', playerId: me.id, cardId: msg.cardId, now });
     case 'caught': {
-      // Nobody can award themselves the catcher's swap.
+      // The one way a catch happens: the caught player owns up and names who got them.
+      // Nobody can award themselves the bounty.
       const catcherId = typeof msg.catcherId === 'string' && msg.catcherId !== me.id ? msg.catcherId : undefined;
       return play({ type: 'caught', playerId: me.id, cardId: msg.cardId, catcherId });
     }
-    case 'accuse':
-      return play({ type: 'accuse', playerId: me.id, accusedId: msg.accusedId, now });
-    case 'resolve':
-      return play({ type: 'resolve', playerId: me.id, cardId: msg.cardId, now });
     case 'swap':
       return play({ type: 'swap', playerId: me.id, cardId: msg.cardId });
-    case 'cancelAccusation': {
-      // The host can void a call, e.g. when the accused's phone has died.
-      if (!isHost) return fail('not-host');
-      return play({ type: 'cancelAccusation', now });
-    }
+    default:
+      // A message this server no longer understands (an out-of-date app).
+      return fail('bad-message');
     case 'kick':
     case 'leave': {
       const targetId = msg.t === 'kick' ? msg.playerId : me.id;
@@ -325,7 +315,7 @@ export function viewFor(room: Room, deviceId: string, connected: ReadonlySet<str
         name: m.name,
         connected: connected.has(m.deviceId),
         cards: p?.hand.length ?? 0,
-        badges: p?.badges ?? 0,
+        coins: p?.swapCredits ?? 0,
         smuggled: p?.smuggled.length ?? 0,
         seized: p?.seized.length ?? 0,
         catchCount: p?.catchCount ?? 0,
@@ -334,14 +324,12 @@ export function viewFor(room: Room, deviceId: string, connected: ReadonlySet<str
     you: {
       id: me.id,
       hand: mine?.hand ?? [],
-      badges: mine?.badges ?? 0,
       swapCredits: mine?.swapCredits ?? 0,
       smuggled: mine?.smuggled ?? [],
       seized: mine?.seized.length ?? 0,
       catchphrase: mine?.catchphrase ?? null,
       catchCount: mine?.catchCount ?? 0,
     },
-    accusation: game?.accusation ?? null,
     winner: winnerId
       ? { id: winnerId, name: nameOf(room, winnerId) ?? '?', phrases: game!.players[winnerId]?.smuggled ?? [] }
       : null,

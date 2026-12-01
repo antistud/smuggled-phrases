@@ -1,6 +1,5 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { STARTING_BADGES } from '../shared/rules';
 import type { Session, SessionState } from './session';
 
 export function useSession(session: Session): SessionState {
@@ -59,18 +58,6 @@ export function TopBar(props: { title: string; onBack?: () => void }) {
       )}
       <h2>{props.title}</h2>
     </div>
-  );
-}
-
-export function Badges(props: { left: number }) {
-  return (
-    <span class="badges" role="img" aria-label={`${props.left} of ${STARTING_BADGES} inspector badges left`}>
-      {Array.from({ length: STARTING_BADGES }, (_, i) => (
-        <svg key={i} class={`badge ${i < props.left ? '' : 'spent'}`} viewBox="0 0 24 28" aria-hidden="true">
-          <path d="M12 1.5 21.5 5v8.5c0 6-4 10.500-9.500 13C6.500 24 2.500 19.500 2.500 13.500V5Z" stroke-linejoin="round" />
-        </svg>
-      ))}
-    </span>
   );
 }
 

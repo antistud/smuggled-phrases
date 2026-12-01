@@ -11,7 +11,6 @@ import type { Phrase } from './packs';
 /** Default starting hand; a game can choose its own (see settings.ts). */
 export const HAND_SIZE = 5;
 export const TIMER_MS = 30_000;
-export const STARTING_BADGES = 3;
 
 export interface Card extends Phrase {
   /** Epoch ms when the player tapped "I said it", or null if still hidden. */
@@ -21,12 +20,11 @@ export interface Card extends Phrase {
 export interface Player {
   id: string;
   hand: Card[];
-  badges: number;
   /** Phrases this player got away with, in order. */
   smuggled: Phrase[];
   /** Phrases this player had seized. */
   seized: Phrase[];
-  /** Swaps earned by catching someone and not yet used. */
+  /** Bounty coins: one for each catch, each buys one phrase swap whenever the player likes. */
   swapCredits: number;
   /**
    * A phrase that never leaves: it can be said again and again, caught or not.
@@ -38,13 +36,6 @@ export interface Player {
   catchCount?: number;
 }
 
-/** A "Contraband!" call waiting for the accused to confirm or deny (synced rooms). */
-export interface Accusation {
-  callerId: string;
-  accusedId: string;
-  at: number;
-}
-
 export interface Game {
   /** Phrases each player starts with (also used to deal in late joiners). */
   handSize: number;
@@ -53,7 +44,6 @@ export interface Game {
   players: Record<string, Player>;
   /** Draw pile; index 0 is the next card. */
   pile: Phrase[];
-  accusation: Accusation | null;
   winnerId: string | null;
 }
 
@@ -64,20 +54,15 @@ export type Action =
   | { type: 'undeclare'; playerId: string; cardId: string }
   /** Rule 3: countdown survived, clear the card. */
   | { type: 'smuggle'; playerId: string; cardId: string; now: number }
-  /** Rule 5, honor system: this player's counting card was caught. Optional catcher earns a swap. */
+  /**
+   * "Failed": this player owns up to being caught on a phrase, counting or not.
+   * The catcher they name earns a bounty coin. This is the only way a catch happens.
+   */
   | { type: 'caught'; playerId: string; cardId: string; catcherId?: string }
-  /** Rule 5, honor system: this player caught someone and may swap. */
+  /** Honor system (no server to see the catch): this player caught someone and takes the coin. */
   | { type: 'grantSwap'; playerId: string }
-  /** Rule 5: use (cardId) or waive (null) an earned swap. */
-  | { type: 'swap'; playerId: string; cardId: string | null }
-  /** Rule 6, honor system: this player called wrong. */
-  | { type: 'wrongCall'; playerId: string }
-  /** Rule 4, synced: playerId calls "Contraband!" on accusedId. */
-  | { type: 'accuse'; playerId: string; accusedId: string; now: number }
-  /** Synced: the accused confirms which card was caught (cardId) or denies (null). */
-  | { type: 'resolve'; playerId: string; cardId: string | null; now: number }
-  /** Synced: void a pending call with no penalty (e.g. the accused went offline). */
-  | { type: 'cancelAccusation'; now: number };
+  /** Spend a bounty coin: swap `cardId` for a fresh phrase (null just discards the coin). */
+  | { type: 'swap'; playerId: string; cardId: string | null };
 
 export type GameEvent =
   | { type: 'declared'; playerId: string }
@@ -87,10 +72,7 @@ export type GameEvent =
   | { type: 'catchphrase'; playerId: string; phrase: Phrase; count: number }
   /** The catchphrase was caught. It stays put, ready to be tried again. */
   | { type: 'catchphraseCaught'; playerId: string; catcherId: string | null; phrase: Phrase }
-  | { type: 'wrongCall'; playerId: string; accusedId: string | null; badgesLeft: number }
   | { type: 'swapped'; playerId: string }
-  | { type: 'accused'; playerId: string; accusedId: string }
-  | { type: 'accusationCancelled' }
   | { type: 'won'; playerId: string };
 
 export type RuleError =
@@ -100,15 +82,11 @@ export type RuleError =
   | 'already-declared'
   | 'not-declared'
   | 'timer-running'
-  | 'timer-expired'
-  | 'no-badges'
   | 'no-swap'
   | 'card-in-play'
   | 'pile-empty'
-  | 'accusation-pending'
-  | 'no-accusation'
-  | 'not-accused'
-  | 'self-accuse';
+  | 'self-catch'
+  | 'unknown-action';
 
 export type Result =
   | { ok: true; game: Game; events: GameEvent[] }
@@ -126,7 +104,7 @@ export function remainingMs(card: Card, now: number): number {
   return Math.max(0, TIMER_MS - (now - card.saidAt));
 }
 
-/** True while the countdown is running: the window in which it can be called. */
+/** True while the countdown is running: the window in which the phrase can be caught. */
 export function isLive(card: Card, now: number): boolean {
   return card.saidAt !== null && now - card.saidAt < TIMER_MS;
 }
@@ -136,17 +114,8 @@ export function isCleared(card: Card, now: number): boolean {
   return card.saidAt !== null && now - card.saidAt >= TIMER_MS;
 }
 
-export function canCall(player: Player): boolean {
-  return player.badges > 0;
-}
-
 function newPlayer(id: string): Player {
-  return { id, hand: [], badges: STARTING_BADGES, smuggled: [], seized: [], swapCredits: 0, catchphrase: null, catchCount: 0 };
-}
-
-/** Every card a player could have a countdown on: the hand plus the catchphrase. */
-function cardsOf(player: Player): Card[] {
-  return player.catchphrase ? [player.catchphrase, ...player.hand] : player.hand;
+  return { id, hand: [], smuggled: [], seized: [], swapCredits: 0, catchphrase: null, catchCount: 0 };
 }
 
 function clone(game: Game): Game {
@@ -180,7 +149,6 @@ function drawCatchphrase(game: Game): Card | null {
 function checkWin(game: Game, playerId: string, events: GameEvent[]): void {
   if (game.winnerId === null && game.players[playerId].hand.length === 0) {
     game.winnerId = playerId;
-    game.accusation = null;
     events.push({ type: 'won', playerId });
   }
 }
@@ -195,12 +163,6 @@ function seize(game: Game, player: Player, index: number): Phrase {
   return phrase;
 }
 
-function penalise(game: Game, caller: Player): void {
-  caller.badges = Math.max(0, caller.badges - 1);
-  const extra = draw(game);
-  if (extra) caller.hand.push(extra);
-}
-
 // ------------------------------------------------------------------ setup
 
 /**
@@ -209,7 +171,7 @@ function penalise(game: Game, caller: Player): void {
  * each one keeps the difficulty blend the pile was mixed with.
  */
 export function createGame(playerIds: readonly string[], pile: readonly Phrase[], handSize: number = HAND_SIZE, catchphrases = true): Game {
-  const game: Game = { handSize, catchphrases, players: {}, pile: pile.map(toPhrase), accusation: null, winnerId: null };
+  const game: Game = { handSize, catchphrases, players: {}, pile: pile.map(toPhrase), winnerId: null };
   for (const id of playerIds) {
     const player = newPlayer(id);
     for (let i = 0; i < handSize; i++) {
@@ -237,13 +199,11 @@ export function addPlayer(game: Game, playerId: string): Game {
   return next;
 }
 
-/** Removes a player; their cards leave the game. Voids any call involving them. */
+/** Removes a player; their cards leave the game. */
 export function removePlayer(game: Game, playerId: string): Game {
   if (!game.players[playerId]) return game;
   const next = clone(game);
   delete next.players[playerId];
-  const a = next.accusation;
-  if (a && (a.callerId === playerId || a.accusedId === playerId)) next.accusation = null;
   return next;
 }
 
@@ -256,14 +216,6 @@ export function applyAction(current: Game, action: Action): Result {
   const fail = (error: RuleError): Result => ({ ok: false, error });
   const done = (): Result => ({ ok: true, game, events });
 
-  if (action.type === 'cancelAccusation') {
-    if (!game.accusation) return fail('no-accusation');
-    resumeTimers(game, game.accusation, action.now);
-    game.accusation = null;
-    events.push({ type: 'accusationCancelled' });
-    return done();
-  }
-
   const player = game.players[action.playerId];
   if (!player) return fail('no-such-player');
   const findCard = (cardId: string) => player.hand.findIndex((c) => c.id === cardId);
@@ -275,13 +227,11 @@ export function applyAction(current: Game, action: Action): Result {
     if (catcher) catcher.swapCredits += 1;
     events.push({ type: 'catchphraseCaught', playerId: player.id, catcherId: catcher?.id ?? null, phrase: toPhrase(catchphrase!) });
   };
-  const accusedNow = game.accusation?.accusedId === player.id;
 
   switch (action.type) {
     case 'declare': {
       const card = isCatchphrase(action.cardId) ? catchphrase! : player.hand[findCard(action.cardId)];
       if (!card) return fail('no-such-card');
-      if (accusedNow) return fail('accusation-pending');
       if (isDeclared(card)) return fail('already-declared');
       card.saidAt = action.now;
       events.push({ type: 'declared', playerId: player.id });
@@ -291,7 +241,6 @@ export function applyAction(current: Game, action: Action): Result {
     case 'undeclare': {
       const card = isCatchphrase(action.cardId) ? catchphrase! : player.hand[findCard(action.cardId)];
       if (!card) return fail('no-such-card');
-      if (accusedNow) return fail('accusation-pending');
       if (!isDeclared(card)) return fail('not-declared');
       card.saidAt = null;
       return done();
@@ -302,8 +251,6 @@ export function applyAction(current: Game, action: Action): Result {
       const card = isCatchphrase(action.cardId) ? catchphrase! : player.hand[i];
       if (!card) return fail('no-such-card');
       if (!isDeclared(card)) return fail('not-declared');
-      // While a call against this player is pending their clocks are stopped.
-      if (accusedNow && !isCleared(card, game.accusation!.at)) return fail('accusation-pending');
       if (!isCleared(card, action.now)) return fail('timer-running');
       if (card === catchphrase) {
         // Chalk one up and put it straight back, ready to go again.
@@ -325,8 +272,7 @@ export function applyAction(current: Game, action: Action): Result {
       const card = isCatchphrase(action.cardId) ? catchphrase! : player.hand[i];
       if (!card) return fail('no-such-card');
       // "Failed" works on any phrase, counting or not: people get caught before they reach the button.
-      if (accusedNow) return fail('accusation-pending');
-      if (action.catcherId === player.id) return fail('self-accuse');
+      if (action.catcherId === player.id) return fail('self-catch');
       const catcher = action.catcherId ? game.players[action.catcherId] : undefined;
       if (action.catcherId && !catcher) return fail('no-such-player');
       if (card === catchphrase) {
@@ -341,7 +287,6 @@ export function applyAction(current: Game, action: Action): Result {
     }
 
     case 'grantSwap': {
-      if (!canCall(player)) return fail('no-badges');
       player.swapCredits += 1;
       return done();
     }
@@ -363,74 +308,8 @@ export function applyAction(current: Game, action: Action): Result {
       return done();
     }
 
-    case 'wrongCall': {
-      if (!canCall(player)) return fail('no-badges');
-      penalise(game, player);
-      events.push({ type: 'wrongCall', playerId: player.id, accusedId: null, badgesLeft: player.badges });
-      return done();
-    }
-
-    case 'accuse': {
-      if (game.accusation) return fail('accusation-pending');
-      if (action.accusedId === player.id) return fail('self-accuse');
-      if (!game.players[action.accusedId]) return fail('no-such-player');
-      if (!canCall(player)) return fail('no-badges');
-      game.accusation = { callerId: player.id, accusedId: action.accusedId, at: action.now };
-      events.push({ type: 'accused', playerId: player.id, accusedId: action.accusedId });
-      return done();
-    }
-
-    case 'resolve': {
-      const accusation = game.accusation;
-      if (!accusation) return fail('no-accusation');
-      if (accusation.accusedId !== player.id) return fail('not-accused');
-      const caller = game.players[accusation.callerId];
-
-      if (action.cardId !== null) {
-        const i = findCard(action.cardId);
-        const card = isCatchphrase(action.cardId) ? catchphrase! : player.hand[i];
-        if (!card) return fail('no-such-card');
-        // A phrase can be caught before its owner got round to tapping "I said it".
-        // Once declared, though, the call only counts if it landed inside the 30 seconds.
-        if (isDeclared(card) && !isLive(card, accusation.at)) return fail('timer-expired');
-        if (card === catchphrase) {
-          catchphraseCaught(caller);
-        } else {
-          const phrase = seize(game, player, i);
-          if (caller) caller.swapCredits += 1;
-          events.push({ type: 'seized', playerId: player.id, catcherId: caller?.id ?? null, phrase });
-        }
-      } else if (caller) {
-        penalise(game, caller);
-        events.push({ type: 'wrongCall', playerId: caller.id, accusedId: player.id, badgesLeft: caller.badges });
-      }
-
-      resumeTimers(game, accusation, action.now);
-      game.accusation = null;
-      checkWin(game, player.id, events);
-      return done();
-    }
+    default:
+      // Anything this engine does not know (for example a call from an out-of-date app).
+      return fail('unknown-action');
   }
-}
-
-/**
- * Clocks stop for the accused while a call is being argued over. When it is
- * settled, cards that were still counting get the paused time back.
- */
-function resumeTimers(game: Game, accusation: Accusation, now: number): void {
-  const accused = game.players[accusation.accusedId];
-  if (!accused) return;
-  const paused = Math.max(0, now - accusation.at);
-  for (const card of cardsOf(accused)) {
-    if (isLive(card, accusation.at)) card.saidAt = card.saidAt! + paused;
-  }
-}
-
-/**
- * The "now" a player's countdowns should be drawn against: frozen at the moment
- * of the call while they are the accused.
- */
-export function clockFor(game: Pick<Game, 'accusation'>, playerId: string, now: number): number {
-  const a = game.accusation;
-  return a && a.accusedId === playerId ? Math.min(now, a.at) : now;
 }

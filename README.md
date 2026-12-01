@@ -10,19 +10,21 @@ The app only manages hands, timers and scoring; all of the play happens out loud
 
 | | | | |
 | --- | --- | --- | --- |
-| ![Start screen](docs/home.png) | ![A live countdown](docs/hand.png) | ![Covered hand](docs/cover.png) | ![Contraband! raid](docs/raid.png) |
+| ![Start screen](docs/home.png) | ![A live countdown](docs/hand.png) | ![Covered hand](docs/cover.png) | ![Who caught you?](docs/caught.png) |
 
 ## How to play
 
 1. Everyone starts with **5 secret phrases** (the host can choose 3 to 8, and how spicy they are).
 2. Say a phrase out loud in conversation, then tap **Said it** on that card. A private 30-second countdown starts.
-3. If nobody calls it in 30 seconds, shout **"Smuggled!"**, show the card and stamp it out of your hand.
-4. To catch someone, shout **"Contraband!"** inside the 30 seconds **and repeat the phrase**. Pointing at a person is not enough.
-5. Caught: tap **Failed** on that card (it works even if you never got as far as starting the
-   timer). The phrase is seized and replaced, and the catcher earns a **bounty coin**. Each coin
-   swaps one of your phrases for a fresh one whenever you like; coins pile up in the corner of the
-   screen until you spend them, and earning one never interrupts you beyond a coin flip.
-6. Wrong call: the caller draws an extra phrase and loses one of their 3 inspector badges. No badges, no calling. Bluffing with odd sentences to drain badges is allowed.
+3. If nobody catches it in 30 seconds, shout **"Smuggled!"**, show the card and stamp it out of your hand.
+4. To catch someone, **say their phrase back to them** inside the 30 seconds. Pointing at a person
+   is not enough: you have to name the phrase.
+5. Caught: tap **Failed** on that card and pick **who caught you** (it works even if you never got
+   as far as starting the timer). The phrase is seized and replaced, and your catcher earns a
+   **bounty coin**. This is the only thing anyone ever has to tell the app about a catch: there is
+   no call button, no badges and no penalty for a wrong guess.
+6. Each bounty coin swaps one of your phrases for a fresh one whenever you like. Coins pile up in
+   the corner of the screen until you spend them; earning one never interrupts you beyond a coin flip.
 7. Optional add-on, off by default: the host can give everyone a **catchphrase**, always an easy
    one. Say it as often as you dare: it never leaves your hand, and each time it survives its 30
    seconds your catchphrase count goes up. If you are caught you keep it, but that one does not
@@ -75,7 +77,7 @@ sign-in link and a 6-digit code; either one works once, for 15 minutes. (The cod
 on an iPhone the link opens in Safari, not in the installed app.) Once signed in, a phone stays
 signed in. Every player gets:
 
-- **A record kept on the server:** phrases smuggled and seized, smugglers caught, wrong calls,
+- **A record kept on the server:** phrases smuggled and seized, smugglers caught,
   clean getaways and games finished, with a rank that follows them to any phone.
 - **Counting done by the server.** The room itself adds to each player's record as things
   happen, so it cannot be faked from a phone.
@@ -108,11 +110,9 @@ short warning is logged. The key never reaches the browser. With no key set, not
 ## Rooms
 
 The host opens a room; others join by code, link or QR. The server owns the deck and every draw.
-You get a live scoreboard, a **Contraband!** button that names the accused (who confirms which
-phrase was caught, or denies), automatic bust / bounty / wrong-call handling, a **Failed** button
-that lets a caught player own up and name their catcher, and a win announcement on every phone
-with the winner's smuggled phrases revealed. The accused's clock stops while a call is being
-settled.
+You get a live scoreboard and a win announcement on every phone with the winner's smuggled
+phrases revealed. Catches are settled out loud at the table; the caught player taps **Failed** and
+names their catcher, everyone gets a notice, and the catcher is paid a bounty coin.
 
 An older no-network mode (everyone types a shared code and picks a player number, scoring on the
 honor system) is switched off in the app: it was a source of duplicate phrases whenever two phones
@@ -148,7 +148,7 @@ src/
     protocol.ts     WebSocket message types
   client/           the PWA
     session.ts      OfflineSession (local engine) and SyncSession (socket, reconnects)
-    hand.tsx        hand, countdowns, cover, call / swap / accused flows
+    hand.tsx        hand, countdowns, cover, Failed / who-caught-you and bounty swaps
     fx.ts           Phaser effects layer, lazy-loaded; every call is a no-op until it is ready
     sfx.ts          synthesized sound effects and the mute setting
     flavor.ts       aliases, quips, ranks and the lifetime rap sheet
@@ -299,7 +299,7 @@ laid over the top and never receives input.
 - With "reduce motion" switched on in the phone's settings, Phaser is never loaded and all CSS
   animation is turned off. The game plays exactly the same.
 - Sounds are generated in the browser (no audio files). Nothing makes a noise while a countdown is
-  secretly running; the stamp, the "Contraband!" siren and the win fanfare do. The speaker button
+  secretly running; the stamp, the bounty coin and the win fanfare do. The speaker button
   on the start screen and in the scoreboard mutes everything.
 - The start screen keeps a lifetime "rap sheet" for this phone (phrases smuggled, seized, clean
   getaways) with a rank that climbs from Tourist to Legend of the Docks.
@@ -312,7 +312,7 @@ laid over the top and never receives input.
   when you unlock it.
 - **Synced rooms** hold up to 12 players and close after 2 weeks without activity. Players are a
   display name plus a random per-device id, tied to their signed-in account. Late arrivals are dealt in.
-  The host can void a stuck call or remove a player whose phone has gone away, and if the host
+  The host can remove a player whose phone has gone away, and if the host
   leaves, the next player becomes host.
 - **Regenerating icons**: edit `public/icons/icon.svg`, then `npm run icons` (needs Playwright).
 

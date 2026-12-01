@@ -83,11 +83,6 @@ export const sfx = {
       tone(880, i * 0.36 + 0.18, 0.18, 'sawtooth', 0.09, 620);
     }
   },
-  /** Wrong call. */
-  buzzer() {
-    tone(140, 0, 0.35, 'sawtooth', 0.16, 90);
-    tone(147, 0, 0.35, 'square', 0.08, 95);
-  },
   /** Clean getaway. */
   fanfare() {
     [392, 523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.11, 0.3, 'triangle', 0.16));

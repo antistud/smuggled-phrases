@@ -12,7 +12,7 @@ import { reducedMotion } from './fx';
 import { isMuted, setMuted, sfx } from './sfx';
 import { OfflineSession, SyncSession, type Session, type SessionState } from './session';
 import { load, save } from './storage';
-import { Credit, Badges, Icon, Sheet, TopBar } from './ui';
+import { Credit, Icon, Sheet, TopBar } from './ui';
 
 // ------------------------------------------------------------------- home
 
@@ -227,7 +227,6 @@ export function AccountScreen(props: { onBack?: () => void; onHowTo?: () => void
                 <tr><td>Phrases smuggled</td><td>{s.smuggled}</td></tr>
                 <tr><td>Phrases seized</td><td>{s.seized}</td></tr>
                 <tr><td>Smugglers caught</td><td>{s.busts}</td></tr>
-                <tr><td>Wrong calls</td><td>{s.wrongCalls}</td></tr>
                 <tr><td>Clean getaways</td><td>{s.getaways}</td></tr>
                 <tr><td>Games finished</td><td>{s.games}</td></tr>
               </tbody>
@@ -470,7 +469,7 @@ export function Setup(props: { kind: 'create' | 'join'; code?: string; forceSync
             </div>
             <p class="muted" style="font-size:.92rem">
               {mode === 'sync'
-                ? 'Needs internet. Live scoreboard, and the app settles every “Contraband!” call.'
+                ? 'Needs internet. Live scoreboard, and every catch is recorded for you.'
                 : 'No signal needed. Everyone types the same code and scores on the honor system.'}
             </p>
           </>
@@ -657,7 +656,7 @@ export function Scoreboard(props: { session: Session; state: SessionState; onClo
             <tr>
               <th>Smuggler</th>
               <th>Left</th>
-              <th>Badges</th>
+              <th title="Bounty coins waiting to be spent">Bounty</th>
               <th>Cleared</th>
               {state.settings.catchphrase && <th title="Times their catchphrase got through uncaught">Catch</th>}
             </tr>
@@ -682,7 +681,7 @@ export function Scoreboard(props: { session: Session; state: SessionState; onClo
                   </span>
                 </td>
                 <td>{p.cards}</td>
-                <td><Badges left={p.badges} /></td>
+                <td>{p.coins ? p.coins : '–'}</td>
                 <td>{p.smuggled}</td>
                 {state.settings.catchphrase && <td>{p.catchCount ? `×${p.catchCount}` : '–'}</td>}
               </tr>
@@ -770,11 +769,10 @@ export function RuleList(props: { settings?: GameSettings }) {
         {fixed ? '' : ' (the host can pick 3 to 8, and how spicy they are)'}. Keep your phone to yourself.
       </li>
       <li class="paper">Work a phrase into the conversation <b>out loud</b>, then tap <b>Said it</b> on that card. A private 30-second countdown starts.</li>
-      <li class="paper">If nobody calls it in 30 seconds, shout <b>“Smuggled!”</b>, show the card, and clear it from your hand.</li>
-      <li class="paper">Think someone just smuggled? Shout <b>“Contraband!”</b> within the 30 seconds <b>and repeat the phrase</b>. Pointing at a person is not enough.</li>
-      <li class="paper">Caught: tap <b>Failed</b> on that card. The phrase is <b>seized</b> and replaced with a new one, and the catcher earns a <b>bounty coin</b>.</li>
+      <li class="paper">If nobody catches it in 30 seconds, shout <b>“Smuggled!”</b>, show the card, and clear it from your hand.</li>
+      <li class="paper">Think someone just smuggled? <b>Say the phrase back to them</b> within the 30 seconds. Pointing at a person is not enough: you have to name the phrase.</li>
+      <li class="paper">Caught? Tap <b>Failed</b> on that card and pick <b>who caught you</b>. The phrase is <b>seized</b> and replaced with a new one, and your catcher earns a <b>bounty coin</b>. That is the only thing anyone ever has to tell the app.</li>
       <li class="paper">Each <b>bounty coin</b> swaps one of your phrases for a fresh one, whenever you like. Coins pile up until you spend them.</li>
-      <li class="paper">Wrong call: the caller <b>draws an extra phrase</b> and loses one of their <b>3 inspector badges</b>. No badges, no calling. Bluffing with odd sentences to drain badges is fair play.</li>
       {settings.catchphrase && (
         <li class="paper">You also get one <b>catchphrase</b>. Say it as often as you dare: it never leaves your hand, and every time it survives 30 seconds your count goes up. Caught? You keep it, but that one does not count.</li>
       )}
@@ -803,10 +801,10 @@ export function HowTo(props: { settings?: GameSettings; onBack: () => void }) {
   return (
     <div class="screen">
       <TopBar title="How to play" onBack={props.onBack} />
-      <p class="tagline" style="margin:0 0 14px">Talk normal. Smuggle nonsense. Don’t get searched.</p>
+      <p class="tagline" style="margin:0 0 14px">Talk normal. Smuggle nonsense. Don’t get caught.</p>
       <RuleList settings={props.settings} />
       <p class="muted" style="margin:14px 0;font-size:.9rem">
-        Your timers keep running if the phone locks, and the app tracks the scoreboard and settles calls for you.
+        Your timers keep running if the phone locks, and the app keeps the scoreboard for you.
       </p>
       <a
         class="link"
